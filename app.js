@@ -183,14 +183,22 @@ async function openPhoto(i, push = true) {
   const p = photos[i]; if (!p) return;
   cur = i; setMode("view"); if (push) history.pushState({ m: "view" }, "");
   $("#name").textContent = p.name;
-  if (!p.file && !(await ensurePerm())) { toast("Sem permissão para ler a pasta das fotos.", true); return showGallery(); }
-  let f; try { f = await fileOf(p); } catch { toast("Não consegui abrir essa foto.", true); return showGallery(); }
-  if (viewUrl) URL.revokeObjectURL(viewUrl);
-  viewUrl = URL.createObjectURL(f);
-  const im = $("#view"); im.src = viewUrl;
-  im.onerror = () => { toast("O navegador do celular não lê esse formato (HEIC, por exemplo).", true); };
   view = { z: 1, x: 0, y: 0 }; applyView();
   $("#vnote").textContent = p.origin ? "Você já editou esta foto antes. Aqui você vê a original." : "Original. Nada é processado até você tocar em Editar.";
+  // the thumbnail kept on the phone shows at once; the full photo replaces it when it is ready
+  const im = $("#view"); im.onerror = null; im.removeAttribute("src"); $("#busy").hidden = false; $("#editBtn").disabled = true;
+  const th = await idb("thumbs", "readonly", (s) => s.get(p.key));
+  if (cur !== i || mode !== "view") return;
+  if (th) { if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(th); im.src = viewUrl; }
+  const fail = () => { $("#busy").hidden = true; $("#editBtn").disabled = false; };
+  if (!p.file && !(await ensurePerm())) { fail(); toast("Sem permissão para ler a pasta das fotos.", true); return showGallery(); }
+  let f; try { f = await fileOf(p); } catch { fail(); toast("Não consegui abrir essa foto.", true); return showGallery(); }
+  if (cur !== i || mode !== "view") return;
+  $("#editBtn").disabled = false;
+  const url = URL.createObjectURL(f), big = new Image();
+  big.onload = () => { if (cur !== i || mode !== "view") return URL.revokeObjectURL(url); if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = url; im.src = url; $("#busy").hidden = true; };
+  big.onerror = () => { URL.revokeObjectURL(url); if (cur === i && mode === "view") { $("#busy").hidden = true; toast("O navegador do celular não lê esse formato (HEIC, por exemplo).", true); } };
+  big.src = url;
 }
 function showGallery() {
   flush();
