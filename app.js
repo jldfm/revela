@@ -51,8 +51,8 @@ function setMode(m) {
 async function fileOf(p) {
   if (p.file) return p.file;
   if (!p.handle) {   // known from last time: find it again inside the folder
-    let d = dir; const parts = p.path.split("/");
-    for (const seg of parts.slice(0, -1)) d = await d.getDirectoryHandle(seg);
+    const parts = p.path.split("/"); let d = dirs.find((x) => x.name === parts[0]);
+    for (const seg of parts.slice(1, -1)) d = await d.getDirectoryHandle(seg);
     p.handle = await d.getFileHandle(parts.at(-1));
   }
   return (p.file = await p.handle.getFile());
@@ -61,8 +61,9 @@ async function fileOf(p) {
 // ------------------------------------------------------------------ gallery
 // The folder is remembered like in a gallery app: the list of photos and their thumbnails are kept on the phone,
 // shown at once on opening, and only new photos are read afterwards.
-let dir = null, granted = false, refreshing = false;
-const setStatus = (extra) => { $("#gstatus").textContent = photos.length ? `${photos.length} foto${photos.length === 1 ? "" : "s"}${dir ? ` em ${dir.name}` : ""}${extra ? ` · ${extra}` : ""}` : extra || ""; };
+// Several folders can be added (DCIM, Pictures…): a web app cannot read the whole phone storage at once.
+let dirs = [], granted = false, refreshing = false;
+const setStatus = (extra) => { $("#gstatus").textContent = photos.length ? `${photos.length} foto${photos.length === 1 ? "" : "s"}${dirs.length ? ` em ${dirs.map((d) => d.name).join(", ")}` : ""}${extra ? ` · ${extra}` : ""}` : extra || ""; };
 async function openFolder() {
   let d;
   try { d = await window.showDirectoryPicker({ id: "revela-fotos", mode: "read", startIn: "pictures" }); }
@@ -70,30 +71,41 @@ async function openFolder() {
   await useDir(d);
 }
 async function useDir(d) {
-  dir = d; granted = true; photos = []; $("#perm").hidden = true;
-  await idb("kv", "readwrite", (s) => s.put(dir, "dir"));
+  const same = [];   // picking a folder again (or one with the same name) replaces it
+  for (const x of dirs) if (x.name === d.name || (await x.isSameEntry?.(d).catch(() => false))) same.push(x);
+  dirs = dirs.filter((x) => !same.includes(x)).concat(d);
+  if (same.length) photos = photos.filter((p) => !p.path || p.path.split("/")[0] !== d.name);
+  await idb("kv", "readwrite", (s) => s.put(dirs, "dirs"));
+  await ensurePerm(); granted = true; $("#perm").hidden = true;
   await refresh();
 }
 async function ensurePerm() {   // must run inside a tap: the browser only asks then
-  if (!dir || granted) return true;
-  try { granted = (await dir.queryPermission({ mode: "read" })) === "granted" || (await dir.requestPermission({ mode: "read" })) === "granted"; } catch { granted = false; }
+  if (!dirs.length || granted) return true;
+  let ok = true;
+  for (const d of dirs) {
+    try { if ((await d.queryPermission({ mode: "read" })) !== "granted" && (await d.requestPermission({ mode: "read" })) !== "granted") ok = false; } catch { ok = false; }
+  }
+  granted = ok;
   if (granted) { $("#perm").hidden = true; refresh(); }
   return granted;
 }
 async function refresh() {
-  if (!dir || refreshing) return;
+  if (!dirs.length || refreshing) return;
   refreshing = true; document.body.classList.add("has-photos");
   const had = photos.length; setStatus(had ? "procurando fotos novas…" : "Lendo a pasta…");
-  const found = new Map();   // names only: fast, no file is opened
+  const keep0 = [], found = new Map();   // names only: fast, no file is opened
   async function walk(d, depth, pre) {
     for await (const h of d.values()) {
       if (found.size >= 30000) return;
       if (h.kind === "file" && IMG_RE.test(h.name)) { found.set(pre + h.name, h); if (!had && found.size % 500 === 0) $("#gstatus").textContent = `Lendo a pasta… ${found.size} fotos`; }
-      else if (h.kind === "directory" && depth < 2 && !h.name.startsWith(".")) await walk(h, depth + 1, pre + h.name + "/");
+      else if (h.kind === "directory" && depth < 3 && !h.name.startsWith(".")) await walk(h, depth + 1, pre + h.name + "/");
     }
   }
-  try { await walk(dir, 0, ""); } catch { refreshing = false; setStatus(); toast("Não consegui ler a pasta.", true); return; }
-  const st = stored(), byPath = new Map(photos.filter((p) => p.path).map((p) => [p.path, p])), keep = [], open = photos[cur];
+  const read = new Set();   // a folder that cannot be read now keeps what was known of it
+  for (const d of dirs) { try { await walk(d, 0, d.name + "/"); read.add(d.name); } catch { /* no permission for this one yet */ } }
+  if (!read.size) { refreshing = false; setStatus(); toast("Não consegui ler as pastas.", true); return; }
+  for (const p of photos) if (p.path && !read.has(p.path.split("/")[0])) keep0.push(p);
+  const st = stored(), byPath = new Map(photos.filter((p) => p.path).map((p) => [p.path, p])), keep = keep0, open = photos[cur];
   let added = 0;
   for (const [path, h] of found) {
     const old = byPath.get(path);
@@ -325,11 +337,16 @@ async function start() {
   window.revela = { addFiles, useDir, refresh, photos: () => photos, eng: () => eng, mode: () => mode };   // for tests
   // what was here last time shows at once; then only new photos are looked for
   {
-    dir = (await idb("kv", "readonly", (s) => s.get("dir"))) || null;
-    const list = dir && (await idb("kv", "readonly", (s) => s.get("list")));
+    dirs = (await idb("kv", "readonly", (s) => s.get("dirs"))) || [];
+    let list = dirs.length ? await idb("kv", "readonly", (s) => s.get("list")) : null;
+    if (!dirs.length) {   // from the version that knew a single folder
+      const one = await idb("kv", "readonly", (s) => s.get("dir"));
+      if (one) { dirs = [one]; list = ((await idb("kv", "readonly", (s) => s.get("list"))) || []).map((x) => ({ ...x, path: one.name + "/" + x.path })); idb("kv", "readwrite", (s) => s.put(dirs, "dirs")); idb("kv", "readwrite", (s) => s.delete("dir")); }
+    }
     if (list?.length) { const st = stored(); photos = list.map((x) => ({ ...x, edits: null, origin: (st[x.key] || {}).origin || null })); renderGallery(); }
-    if (dir) {
-      try { granted = (await dir.queryPermission({ mode: "read" })) === "granted"; } catch { granted = false; }
+    if (dirs.length) {
+      granted = true;
+      for (const d of dirs) { try { if ((await d.queryPermission({ mode: "read" })) !== "granted") granted = false; } catch { granted = false; } }
       if (granted) refresh();
       else { const b = $("#perm"); b.hidden = false; b.onclick = ensurePerm; setStatus("toque em Atualizar para ver as novas"); }
     }
