@@ -274,9 +274,9 @@ function renderAdj() {
   el.innerHTML = ADJ.map(([k, label, min, max, step]) => `<label class="sl" data-k="${k}"><span class="lb">${label}</span><output>0</output><input type="range" min="${min}" max="${max}" step="${step}" value="0"></label>`).join("");
   el.querySelectorAll(".sl").forEach((row) => {
     const k = row.dataset.k, inp = row.querySelector("input"), out = row.querySelector("output");
-    inp.oninput = () => { const v = +inp.value; p.adj[k] = v; out.textContent = fmtAdj(k, v); row.classList.toggle("on", !!v); $("#adjReset").hidden = !Object.values(p.adj).some(Boolean); mix(p); draw(); };
+    inp.oninput = () => { const v = +inp.value; p.adj[k] = v; out.textContent = fmtAdj(k, v); row.classList.toggle("on", !!v); $("#adjReset").classList.toggle("off", !Object.values(p.adj).some(Boolean)); mix(p); draw(); };
   });
-  $("#adjReset").hidden = true;
+  $("#adjReset").classList.add("off");
   $("#adjReset").onclick = () => { el.querySelectorAll("input").forEach((i) => { i.value = 0; i.oninput(); }); };
 }
 function applyPreset(name) {
@@ -344,6 +344,9 @@ async function exifOf(file) {
         const u32 = (o) => (le ? (seg[o] | (seg[o + 1] << 8) | (seg[o + 2] << 16) | (seg[o + 3] << 24)) >>> 0 : ((seg[o] << 24) | (seg[o + 1] << 16) | (seg[o + 2] << 8) | seg[o + 3]) >>> 0);
         const ifd = t + u32(t + 4), n = u16(ifd);
         for (let j = 0; j < n; j++) { const o = ifd + 2 + j * 12; if (o + 12 <= seg.length && u16(o) === 0x0112) { seg[o + 8] = le ? 1 : 0; seg[o + 9] = le ? 0 : 1; } }
+        // drop the camera's embedded preview (second directory): it is the unedited, unrotated picture, and apps
+        // such as WhatsApp show it in their picker, so the photo looked sideways there
+        const next = ifd + 2 + n * 12; if (next + 4 <= seg.length) seg.fill(0, next, next + 4);
         return seg;
       }
       if (m === 0xda) break;
@@ -354,7 +357,8 @@ async function exifOf(file) {
 }
 async function saveCurrent() {
   const p = photos[cur]; if (!p?.edits || mode !== "edit") return;
-  flush(); $("#busy").hidden = false; await new Promise((r) => setTimeout(r, 30));
+  flush(); $("#busyText").textContent = "Salvando…"; $("#busy").hidden = false; await new Promise((r) => setTimeout(r, 30));
+  const t0 = performance.now(), secs = () => ((performance.now() - t0) / 1000).toFixed(1).replace(".", ",") + " s";
   try {
     eng.render(p.edits, 0);
     let blob = await new Promise((res) => eng.canvas.toBlob(res, "image/jpeg", 0.93));
@@ -367,13 +371,13 @@ async function saveCurrent() {
       const buf = new Uint8Array(await blob.arrayBuffer()); let ok = NATIVE.saveBegin(name);
       for (let i = 0; ok && i < buf.length; i += 393216) { let s = ""; const part = buf.subarray(i, i + 393216); for (let j = 0; j < part.length; j += 32768) s += String.fromCharCode.apply(null, part.subarray(j, j + 32768)); ok = NATIVE.saveChunk(btoa(s)); }
       if (!(ok && NATIVE.saveEnd())) throw new Error("o celular recusou a gravação");
-      toast(`Salva na galeria, álbum Revela: ${name}`);
+      toast(`Salva na galeria, álbum Revela (${secs()}): ${name}`);
     } else if (navigator.canShare?.({ files: [file] }) && matchMedia("(pointer: coarse)").matches) {
       try { await navigator.share({ files: [file], title: name }); }
       catch (e) { if (e.name !== "AbortError") download(blob, name); }
     } else download(blob, name);
   } catch (e) { toast(`Não foi possível salvar: ${e.message}`, true); }
-  $("#busy").hidden = true; draw();
+  $("#busy").hidden = true; $("#busyText").textContent = ""; draw();
 }
 function download(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
