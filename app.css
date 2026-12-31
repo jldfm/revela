@@ -25,6 +25,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 
 header { display: flex; align-items: center; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 10px 6px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { font-size: 17px; letter-spacing: -0.01em; }
+#ver { font-weight: 400; font-size: 11px; color: var(--text-3); margin-left: 2px; }
 .name { flex: 1; min-width: 0; color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 header button { min-height: 40px; }
 
