@@ -48,6 +48,8 @@ export function auto(st, preset = "Meu estilo") {
     else { e.bg_warmth = 36 * keepW; e.contrast += 8; e.vibrance += 8; e.clarity += 8; why.push("Natal: fundo mais quente, mais contraste e cor"); }
     e.vignette = -22;
   }
+  // bright areas close to burning (a face in direct sun): hold the highlights back
+  if (st.hi > T.hi + 0.06) { e.highlights -= clamp((st.hi - T.hi - 0.06) * 300, 0, 40); why.push("realces contidos"); }
   // a photo that is already contrasty or vivid takes less of it
   if (st.spread > T.spread) { e.contrast *= 0.5; e.blacks *= 0.5; }
   if (st.sat > T.sat) e.vibrance *= 0.5;

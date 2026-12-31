@@ -218,16 +218,36 @@ async function startEdit() {
   bm.close();
   if (p.faces != null) p.st.faces = p.faces;
   p.cat = style.catOf(p.st);
+  renderAdj();
   applyPreset("Meu estilo");   // always starts with the default automatic edit; other profiles are one tap away
   view = { z: 1, x: 0, y: 0 }; applyView();
   setMode("edit"); history.pushState({ m: "edit" }, ""); $("#busy").hidden = true;
   if (eng.reduced && !startEdit.warned) { startEdit.warned = true; toast("Foto maior que o limite deste aparelho: ela é salva um pouco menor que a original."); }
   draw();
 }
+// A few basic adjustments on top of the automatic edit (they stay when the profile changes).
+const ADJ = [["exposure", "Brilho", -1, 1, 0.02], ["contrast", "Contraste", -50, 50, 1], ["highlights", "Realces (claros)", -100, 100, 1], ["shadows", "Sombras (escuros)", -100, 100, 1]];
+const fmtAdj = (k, v) => (v > 0 ? "+" : "") + (k === "exposure" ? v.toFixed(2).replace(".", ",") : Math.round(v));
+function mix(p) {
+  p.edits = { ...p.base };
+  for (const [k, , min, max] of ADJ) p.edits[k] = Math.max(k === "exposure" ? -2 : -100, Math.min(k === "exposure" ? 2 : 100, (p.base[k] || 0) + (p.adj?.[k] || 0)));
+}
+function renderAdj() {
+  const p = photos[cur]; p.adj = {};
+  const el = $("#adj");
+  el.innerHTML = ADJ.map(([k, label, min, max, step]) => `<label class="sl" data-k="${k}"><span class="lb">${label}</span><output>0</output><input type="range" min="${min}" max="${max}" step="${step}" value="0"></label>`).join("");
+  el.querySelectorAll(".sl").forEach((row) => {
+    const k = row.dataset.k, inp = row.querySelector("input"), out = row.querySelector("output");
+    inp.oninput = () => { const v = +inp.value; p.adj[k] = v; out.textContent = fmtAdj(k, v); row.classList.toggle("on", !!v); $("#adjReset").hidden = !Object.values(p.adj).some(Boolean); mix(p); draw(); };
+  });
+  $("#adjReset").hidden = true;
+  $("#adjReset").onclick = () => { el.querySelectorAll("input").forEach((i) => { i.value = 0; i.oninput(); }); };
+}
 function applyPreset(name) {
   const p = photos[cur]; if (!p?.st) return;
   const a = style.auto(p.st, name);
-  p.edits = a.edits; p.preset = name; p.origin = "auto"; persist(p);
+  p.base = a.edits; p.preset = name; p.origin = "auto"; persist(p);
+  mix(p);
   $("#enote").textContent = `${name === "Meu estilo" ? "Edição automática" : name}: ${a.why.join("; ")}.`;
   $("#presets").innerHTML = style.PRESETS.map((n) => `<button data-p="${n}" aria-pressed="${n === name}">${n}</button>`).join("");
   $(`#presets [aria-pressed="true"]`)?.scrollIntoView({ inline: "center", block: "nearest" });

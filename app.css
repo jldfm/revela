@@ -44,6 +44,9 @@ header button { min-height: 40px; }
 #grid .nothumb::after { content: "?"; color: var(--text-3); }
 #grid .bd { right: 5px; bottom: 5px; box-shadow: 0 0 0 2px #0007; }
 #viewbar, #editbar { background: var(--panel); border-top: 1px solid var(--line); padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 8px; }
+#adj { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+#adj .sl { padding: 0; } #adj .sl .lb, #adj .sl output { font-size: 12px; } #adj .sl input { height: 30px; }
+#adjReset { min-height: 30px; font-size: 12px; justify-self: center; }
 #vnote, #enote { margin: 0; color: var(--text-3); font-size: 12px; text-align: center; }
 #empty { padding: 15dvh 24px 24px; max-width: 36ch; margin: 0 auto; text-align: center; display: grid; gap: 10px; justify-items: stretch; }
 #empty h1 { font-size: 24px; line-height: 1.2; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
