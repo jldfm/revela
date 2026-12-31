@@ -179,9 +179,9 @@ async function pump() {
 }
 
 // ------------------------------------------------------------------ open a photo: just look at it (no processing)
-async function openPhoto(i) {
+async function openPhoto(i, push = true) {
   const p = photos[i]; if (!p) return;
-  cur = i; setMode("view");
+  cur = i; setMode("view"); if (push) history.pushState({ m: "view" }, "");
   $("#name").textContent = p.name;
   if (!p.file && !(await ensurePerm())) { toast("Sem permissão para ler a pasta das fotos.", true); return showGallery(); }
   let f; try { f = await fileOf(p); } catch { toast("Não consegui abrir essa foto.", true); return showGallery(); }
@@ -218,12 +218,19 @@ async function startEdit() {
   bm.close();
   if (p.faces != null) p.st.faces = p.faces;
   p.cat = style.catOf(p.st);
-  const a = style.auto(p.st);   // always the automatic edit: nothing to adjust by hand
-  p.edits = a.edits; p.origin = "auto"; persist(p);
-  $("#enote").textContent = `Editada automaticamente: ${a.why.join("; ")}.`;
+  applyPreset("Meu estilo");   // always starts with the default automatic edit; other profiles are one tap away
   view = { z: 1, x: 0, y: 0 }; applyView();
-  setMode("edit"); $("#busy").hidden = true;
+  setMode("edit"); history.pushState({ m: "edit" }, ""); $("#busy").hidden = true;
   if (eng.reduced && !startEdit.warned) { startEdit.warned = true; toast("Foto maior que o limite deste aparelho: ela é salva um pouco menor que a original."); }
+  draw();
+}
+function applyPreset(name) {
+  const p = photos[cur]; if (!p?.st) return;
+  const a = style.auto(p.st, name);
+  p.edits = a.edits; p.preset = name; p.origin = "auto"; persist(p);
+  $("#enote").textContent = `${name === "Meu estilo" ? "Edição automática" : name}: ${a.why.join("; ")}.`;
+  $("#presets").innerHTML = style.PRESETS.map((n) => `<button data-p="${n}" aria-pressed="${n === name}">${n}</button>`).join("");
+  $(`#presets [aria-pressed="true"]`)?.scrollIntoView({ inline: "center", block: "nearest" });
   draw();
 }
 function draw() {
@@ -325,7 +332,10 @@ async function start() {
   for (const b of document.querySelectorAll("[data-pick]")) b.onclick = () => pick.click();
   pick.onchange = () => { addFiles(pick.files); pick.value = ""; };
   $("#grid").onclick = (e) => { const b = e.target.closest("button[data-i]"); if (b) openPhoto(+b.dataset.i); };
-  $("#back").onclick = () => (mode === "edit" ? (flush(), openPhoto(cur)) : showGallery());
+  // the phone's back gesture (and the Voltar button) go one screen back instead of leaving the app
+  $("#back").onclick = () => history.back();
+  addEventListener("popstate", () => { if (mode === "edit") openPhoto(cur, false); else if (mode === "view") showGallery(); });
+  $("#presets").onclick = (e) => { const b = e.target.closest("button[data-p]"); if (b) applyPreset(b.dataset.p); };
   $("#editBtn").onclick = startEdit;
   $("#save").onclick = saveCurrent;
   $("#gallery").addEventListener("scroll", (e) => { const el = e.currentTarget; if (el.scrollTop + el.clientHeight > el.scrollHeight - 1200) more(); }, { passive: true });

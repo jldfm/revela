@@ -7,12 +7,12 @@
 <title>Revela</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.png">
-<link rel="stylesheet" href="app.css?v=7">
+<link rel="stylesheet" href="app.css?v=8">
 </head>
 <body data-mode="gallery">
 <header>
   <button id="back" class="ghost" hidden aria-label="Voltar">‹ Voltar</button>
-  <b class="brand">Revela <small id="ver">v7</small></b>
+  <b class="brand">Revela <small id="ver">v8</small></b>
   <span id="name" class="name"></span>
   <button data-folder class="ghost gal">Adicionar pasta</button>
   <button data-pick class="ghost gal">Escolher fotos</button>
@@ -44,12 +44,13 @@
   <button id="editBtn" class="primary big">Editar esta foto</button>
 </div>
 <div id="editbar">
+  <div id="presets" class="chips" aria-label="Perfis"></div>
   <p id="enote"></p>
   <button id="save" class="primary big">Salvar foto editada</button>
 </div>
 <div id="toast" role="status" hidden></div>
 <input id="file" type="file" accept="image/*" multiple hidden>
 <input id="dir" type="file" webkitdirectory multiple hidden>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

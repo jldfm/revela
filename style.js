@@ -10,7 +10,19 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // people: faces found by the phone's own detector when the browser has one; else a rough guess from skin colour
 export const catOf = (st) => ((st.faces != null ? st.faces > 0 : st.skin > 0.25) ? "pessoas" : "objetos");
 
-export function auto(st) {
+// The same profiles as on the PC ("Meu estilo" is the default), adapted to photos that are already processed.
+export const PRESETS = ["Meu estilo", "Natal", "Autêntico", "Natural", "Vivo", "Suave", "Quente", "Preto e branco", "Original"];
+const FIXED = {
+  "Autêntico": { exposure: -0.12, contrast: 8, highlights: -20, blacks: -6, clarity: 12, vibrance: 4, saturation: -2, vignette: -20, sharpness: 12, temp: 2 },
+  "Natural": { vibrance: 8, clarity: 5, sharpness: 8 },
+  "Vivo": { contrast: 22, vibrance: 28, saturation: 5, clarity: 12, sharpness: 12 },
+  "Suave": { contrast: -15, highlights: -20, shadows: 20, clarity: -8, vibrance: 5 },
+  "Quente": { temp: 18, tint: 2, contrast: 10, vibrance: 12, sharpness: 8 },
+  "Preto e branco": { saturation: -100, contrast: 25, clarity: 15, sharpness: 12 },
+  "Original": {},
+};
+export function auto(st, preset = "Meu estilo") {
+  if (FIXED[preset]) return { edits: Object.assign(defaults(), FIXED[preset]), cat: catOf(st), why: [preset === "Original" ? "sem edição" : `perfil ${preset}`] };
   const e = defaults(), T = STYLE.target, cat = catOf(st), why = [];
   // 1) towards the reference look; a photo that is already close barely moves
   const soft = (v, dead, lim) => clamp(Math.sign(v) * Math.max(0, Math.abs(v) - dead), -lim, lim);
@@ -30,6 +42,12 @@ export function auto(st) {
   }
   if (STYLE.choices) why.push(`${STYLE.choices} escolhas e ajustes em ${STYLE.tweaks} fotos no PC`);
   if (cat === "pessoas") { e.skin_warmth = -6; why.push("pessoas: pele menos amarela"); }
+  if (preset === "Natal") {   // golden room, natural people; a room that is already golden gets less
+    const keepW = clamp(1 - (st.warm - 0.20) / 0.18, 0.3, 1);
+    if (cat === "pessoas") { e.bg_warmth = 52 * keepW; e.skin_warmth = -12; e.exposure += 0.08; e.contrast -= 6; why.push("Natal: fundo mais quente, pele natural"); }
+    else { e.bg_warmth = 36 * keepW; e.contrast += 8; e.vibrance += 8; e.clarity += 8; why.push("Natal: fundo mais quente, mais contraste e cor"); }
+    e.vignette = -22;
+  }
   // a photo that is already contrasty or vivid takes less of it
   if (st.spread > T.spread) { e.contrast *= 0.5; e.blacks *= 0.5; }
   if (st.sat > T.sat) e.vibrance *= 0.5;
