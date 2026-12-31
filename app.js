@@ -1,6 +1,7 @@
 // Revela no celular: ver as fotos do aparelho, abrir uma e editar só quando você pedir. Nada sai do aparelho.
-// Três telas: galeria (miniaturas) -> foto aberta (só visualização, sem processamento) -> edição (botão "Editar").
-import { Engine, SLIDERS, GROUPS, GEOM, defaults } from "./engine.js";
+// Três telas: galeria (miniaturas) -> foto aberta (só visualização) -> edição automática (botão "Editar").
+// Não é um editor com controles: um toque aplica o estilo aprendido no Revela do PC.
+import { Engine } from "./engine.js";
 import * as style from "./style.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -11,18 +12,16 @@ const ICON = {
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   wand: '<svg viewBox="0 0 24 24"><path d="M5 19 16 8M14 6l4 4M18 3v3M16.5 4.5h3M7 4v2M6 5h2M19 13v2M18 14h2"/></svg>',
 };
-const ASPECTS = [["", "Original"], ["1:1", "1:1"], ["4:5", "4:5"], ["9:16", "9:16"], ["16:9", "16:9"], ["3:2", "3:2"], ["4:3", "4:3"]];
 
 // photos: { key, name, time, file?, handle?, edits, base, choice, origin }
-let eng = null, photos = [], cur = -1, mode = "gallery", tab = "propostas", profile = "Meu estilo";
-let before = false, raf = 0, saveT = 0, viewUrl = null, view = { z: 1, x: 0, y: 0 };
-try { profile = localStorage.getItem("revela.profile") || profile; } catch { /* default */ }
+let eng = null, photos = [], cur = -1, mode = "gallery";
+let before = false, raf = 0, viewUrl = null, view = { z: 1, x: 0, y: 0 };
 
 // ------------------------------------------------------------------ storage
 const stored = () => { try { return JSON.parse(localStorage.getItem(EKEY) || "{}"); } catch { return {}; } };
 function persist(p) {
   const all = stored();
-  all[p.key] = { edits: p.edits, base: p.base, choice: p.choice, origin: p.origin, t: Date.now() };
+  all[p.key] = { origin: p.origin, t: Date.now() };
   const keys = Object.keys(all);
   if (keys.length > 600) keys.sort((a, b) => all[a].t - all[b].t).slice(0, keys.length - 600).forEach((k) => delete all[k]);
   try { localStorage.setItem(EKEY, JSON.stringify(all)); } catch { /* storage full: edits stay for this session */ }
@@ -74,7 +73,7 @@ async function loadFolder(dir) {
   for (let i = 0; i < found.length; i++) {   // only name, size and date are read here: no photo is decoded
     try {
       const f = await found[i].getFile(), key = `${f.name}|${f.size}|${f.lastModified}`, s = st[key] || {};
-      list.push({ key, name: f.name, time: f.lastModified, handle: found[i], edits: s.edits || null, base: s.base || null, choice: s.choice || null, origin: s.origin || null });
+      list.push({ key, name: f.name, time: f.lastModified, handle: found[i], edits: null, origin: s.origin || null });
     } catch { /* a file that went away */ }
     if (i % 200 === 199) $("#gstatus").textContent = `Lendo a pasta… ${i + 1} de ${found.length}`;
   }
@@ -87,7 +86,7 @@ function addFiles(files) {
     if (!(f.type.startsWith("image/") || IMG_RE.test(f.name))) continue;
     const key = `${f.name}|${f.size}|${f.lastModified}`; if (photos.some((p) => p.key === key)) continue;
     const s = st[key] || {};
-    photos.push({ key, name: f.name, time: f.lastModified, file: f, edits: s.edits || null, base: s.base || null, choice: s.choice || null, origin: s.origin || null });
+    photos.push({ key, name: f.name, time: f.lastModified, file: f, edits: null, origin: s.origin || null });
   }
   photos.sort((a, b) => b.time - a.time);
   renderGallery();
@@ -137,8 +136,7 @@ async function openPhoto(i) {
   const im = $("#view"); im.src = viewUrl;
   im.onerror = () => { toast("O navegador do celular não lê esse formato (HEIC, por exemplo).", true); };
   view = { z: 1, x: 0, y: 0 }; applyView();
-  $("#editBtn").textContent = p.origin ? "Continuar a edição" : "Editar esta foto";
-  $("#vnote").textContent = p.origin ? "Esta foto já tem uma edição guardada neste celular. Aqui você vê a original." : "Original. Nada é processado até você tocar em Editar.";
+  $("#vnote").textContent = p.origin ? "Você já editou esta foto antes. Aqui você vê a original." : "Original. Nada é processado até você tocar em Editar.";
 }
 function showGallery() {
   flush();
@@ -165,14 +163,13 @@ async function startEdit() {
   bm.close();
   if (p.faces != null) p.st.faces = p.faces;
   p.cat = style.catOf(p.st);
-  if (!p.edits) {   // first edit of this photo: the automatic edit in the selected profile
-    const a = style.auto(profile, p.st);
-    p.edits = a.edits; p.origin = `auto:${profile}`; p.base = style.baseOf(p.edits, p.cat); persist(p);
-  } else p.edits = Object.assign(defaults(), p.edits);
+  const a = style.auto(p.st);   // always the automatic edit: nothing to adjust by hand
+  p.edits = a.edits; p.origin = "auto"; persist(p);
+  $("#enote").textContent = `Editada automaticamente: ${a.why.join("; ")}.`;
   view = { z: 1, x: 0, y: 0 }; applyView();
-  tab = "propostas"; setMode("edit"); $("#busy").hidden = true;
+  setMode("edit"); $("#busy").hidden = true;
   if (eng.reduced && !startEdit.warned) { startEdit.warned = true; toast("Foto maior que o limite deste aparelho: ela é salva um pouco menor que a original."); }
-  renderPanel(); draw();
+  draw();
 }
 function draw() {
   if (raf || mode !== "edit") return;
@@ -184,88 +181,7 @@ function draw() {
   });
 }
 function applyView() { const t = `translate(${view.x}px, ${view.y}px) scale(${view.z})`; $("#canvas").style.transform = t; $("#view").style.transform = t; }
-function changed() {
-  const p = photos[cur]; if (!p) return;
-  p.origin = "manual";
-  clearTimeout(saveT); saveT = setTimeout(flush, 500);
-  draw();
-}
-function flush() {
-  if (!saveT) return; clearTimeout(saveT); saveT = 0;
-  const p = photos[cur]; if (!p) return;
-  persist(p);
-  if (p.origin === "manual") style.tweak(p.key, p.base, p.edits);   // what you change by hand also teaches
-}
-
-// ------------------------------------------------------------------ panel
-const fmt = (k, v) => (k === "exposure" ? (v > 0 ? "+" : "") + v.toFixed(2).replace(".", ",") : k === "crop_angle" ? v.toFixed(1).replace(".", ",") + "°" : (v > 0 ? "+" : "") + Math.round(v));
-function sliderRow(k) {
-  const [label, min, max, step] = SLIDERS[k], v = photos[cur].edits[k] || 0;
-  const rmin = k === "crop_angle" ? -10 : min, rmax = k === "crop_angle" ? 10 : max;
-  return `<label class="sl ${v ? "on" : ""}" data-k="${k}"><span class="lb">${label}</span><output>${fmt(k, v)}</output>
-    <input type="range" min="${rmin}" max="${rmax}" step="${step}" value="${v}"></label>`;
-}
-function renderPanel() {
-  document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === tab));
-  const el = $("#panel"), p = photos[cur];
-  if (!p?.edits) { el.innerHTML = ""; return; }
-  if (tab === "propostas") return renderProposals(el, p);
-  if (tab === "cortar") return renderCrop(el, p);
-  el.innerHTML = `<div class="rows">${GROUPS[tab].map(sliderRow).join("")}</div>
-    ${tab === "cor" ? `<p class="hint">Calor do fundo e da pele: no celular a pele é reconhecida pela cor (não há modelo de IA), então pode pegar madeira ou paredes de tom parecido.</p>` : ""}`;
-  el.querySelectorAll(".sl").forEach((row) => {
-    const k = row.dataset.k, inp = row.querySelector("input"), out = row.querySelector("output");
-    inp.oninput = () => { const v = +inp.value; photos[cur].edits[k] = v; out.textContent = fmt(k, v); row.classList.toggle("on", !!v); changed(); };
-    let last = 0;   // double tap on the name resets the control
-    row.querySelector(".lb").onclick = (e) => { e.preventDefault(); const t = Date.now(); if (t - last < 350) { inp.value = SLIDERS[k][4]; inp.oninput(); } last = t; };
-  });
-}
-function renderProposals(el, p) {
-  const keep = Object.fromEntries(GEOM.map((k) => [k, p.edits[k]]));
-  const a = style.auto(profile, p.st, keep), props = style.variants(a.edits, a.cat);
-  if (p.origin === "manual") props.push({ key: "atual", name: "Como está agora", desc: "manter a edição atual", edits: { ...p.edits } });
-  const s = style.summary();
-  el.innerHTML = `<div class="prow"><label class="prof"><span>Perfil</span><select id="prof">${style.PROFILES.map((n) => `<option ${n === profile ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-      <button id="auto">${ICON.wand}Auto</button></div>
-    <div class="props">${props.map((v, i) => `<button class="pc ${p.choice === v.key ? "was" : ""}" data-i="${i}"><canvas></canvas><b>${esc(v.name)}</b><small>${esc(v.desc)}${p.choice === v.key ? " (sua escolha)" : ""}</small></button>`).join("")}</div>
-    <p class="hint">${esc(style.CAT_NAMES[a.cat])}. Toque na versão que prefere: vale só para esta foto e ensina o Revela. Aprendendo com ${s.refs} referências, ${s.choices} escolha${s.choices === 1 ? "" : "s"} e ajustes em ${s.tweaks} foto${s.tweaks === 1 ? "" : "s"} neste celular.</p>`;
-  const cards = el.querySelectorAll(".pc");
-  props.forEach((v, i) => {   // each card is the real render of that version
-    eng.render(v.edits, 420);
-    const c = cards[i].querySelector("canvas"); c.width = eng.canvas.width; c.height = eng.canvas.height; c.getContext("2d").drawImage(eng.canvas, 0, 0);
-    cards[i].onclick = () => {
-      p.edits = { ...v.edits }; p.choice = v.key; p.origin = "manual";
-      if (v.key !== "atual") p.base = style.baseOf(p.edits, a.cat);
-      style.choose(p.key, v.key, a.cat); style.tweak(p.key, p.base, p.edits);
-      persist(p); renderPanel(); draw();
-      toast(v.key === "atual" ? "Mantida a edição que já estava." : `Aplicada: ${v.name}.`);
-    };
-  });
-  draw();
-  $("#prof").onchange = (e) => { profile = e.target.value; try { localStorage.setItem("revela.profile", profile); } catch { /* not stored */ } renderPanel(); };
-  $("#auto").onclick = () => {
-    const r = style.auto(profile, p.st, keep);
-    p.edits = r.edits; p.choice = null; p.origin = `auto:${profile}`; p.base = style.baseOf(p.edits, r.cat);
-    persist(p); renderPanel(); draw(); toast(`Edição automática: ${profile}.`);
-  };
-}
-function renderCrop(el, p) {
-  const e = p.edits, b = eng.box(e);
-  el.innerHTML = `<div class="chips">${ASPECTS.map(([k, n]) => `<button data-a="${k}" aria-pressed="${(e.crop_aspect || "") === k || (k && e.crop_aspect === k.split(":").reverse().join(":"))}">${n}</button>`).join("")}
-      <button id="flip" ${e.crop_aspect ? "" : "disabled"}>Inverter</button></div>
-    <div class="rows">${sliderRow("crop_angle")}
-      <label class="sl" data-k="crop_scale"><span class="lb">Tamanho do corte</span><output>${Math.round(b.w)} × ${Math.round(b.h)}</output>
-        <input type="range" min="10" max="100" step="1" value="${Math.round((e.crop_scale ?? 1) * 100)}"></label></div>
-    <div class="prow"><button id="cropReset">Redefinir corte</button></div>
-    <p class="hint">Arraste a foto para reposicionar o corte. Instagram: 4:5 (feed) e 9:16 (stories).</p>`;
-  const size = () => { const x = eng.box(e); el.querySelector('[data-k="crop_scale"] output').textContent = `${Math.round(x.w)} × ${Math.round(x.h)}`; };
-  const ang = el.querySelector('[data-k="crop_angle"]');
-  ang.querySelector("input").oninput = (ev) => { e.crop_angle = +ev.target.value; ang.querySelector("output").textContent = fmt("crop_angle", e.crop_angle); size(); changed(); };
-  el.querySelector('[data-k="crop_scale"] input').oninput = (ev) => { e.crop_scale = +ev.target.value / 100; size(); changed(); };
-  el.querySelectorAll("[data-a]").forEach((bt) => { bt.onclick = () => { e.crop_aspect = bt.dataset.a; e.crop_cx = 0; e.crop_cy = 0; changed(); renderPanel(); }; });
-  $("#flip").onclick = () => { e.crop_aspect = e.crop_aspect.split(":").reverse().join(":"); changed(); renderPanel(); };
-  $("#cropReset").onclick = () => { Object.assign(e, { crop_angle: 0, crop_aspect: "", crop_scale: 1, crop_cx: 0, crop_cy: 0 }); changed(); renderPanel(); };
-}
+function flush() {}
 
 // ------------------------------------------------------------------ touch: pinch to zoom, drag to pan (or to move the crop)
 function bindStage() {
@@ -285,13 +201,6 @@ function bindStage() {
       const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
       view.z = Math.min(8, Math.max(1, z0 * d / (d0 || 1))); if (view.z === 1) { view.x = 0; view.y = 0; }
       applyView(); draw();
-    } else if (mode === "edit" && tab === "cortar" && view.z === 1) {
-      // move the crop: screen pixels -> source pixels, turned by the crop angle
-      const ed = photos[cur].edits, b = eng.box(ed), k = b.w / $("#canvas").getBoundingClientRect().width;
-      const c = Math.cos(b.th), s = Math.sin(b.th), qx = -dx * k, qy = -dy * k;
-      ed.crop_cx = Math.max(-b.rx, Math.min(b.rx, b.ox + c * qx - s * qy)) / eng.W;
-      ed.crop_cy = Math.max(-b.ry, Math.min(b.ry, b.oy + s * qx + c * qy)) / eng.H;
-      changed();
     } else if (view.z > 1) { view.x += dx; view.y += dy; applyView(); }
   });
   const up = (e) => { pts.delete(e.pointerId); };
@@ -364,7 +273,6 @@ async function start() {
   $("#back").onclick = () => (mode === "edit" ? (flush(), openPhoto(cur)) : showGallery());
   $("#editBtn").onclick = startEdit;
   $("#save").onclick = saveCurrent;
-  $("#tabs").onclick = (e) => { const b = e.target.closest("button[data-tab]"); if (b) { tab = b.dataset.tab; renderPanel(); draw(); } };
   bindStage(); setMode("gallery");
   addEventListener("resize", draw);
   addEventListener("pagehide", flush);

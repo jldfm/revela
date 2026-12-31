@@ -10,8 +10,8 @@ html, body { margin: 0; height: 100%; overscroll-behavior: none; }
 body { display: flex; flex-direction: column; height: 100dvh; background: var(--canvas); color: var(--text);
   font: 400 15px/1.4 var(--font); -webkit-font-smoothing: antialiased; user-select: none; overflow: hidden; }
 /* three screens: gallery -> photo open (view only) -> edit */
-body[data-mode="gallery"] :is(#stage, #viewbar, #panel, #tabs, #name, #save) { display: none; }
-body[data-mode="view"] :is(#gallery, #panel, #tabs, #save, .brand, .gal, #canvas, #before) { display: none; }
+body[data-mode="gallery"] :is(#stage, #viewbar, #editbar, #name) { display: none; }
+body[data-mode="view"] :is(#gallery, #editbar, .brand, .gal, #canvas, #before) { display: none; }
 body[data-mode="edit"] :is(#gallery, #viewbar, .brand, .gal, #view) { display: none; }
 body:not(.has-photos) header .gal { display: none; }
 body.has-photos #empty { display: none; }
@@ -40,8 +40,8 @@ header button { min-height: 40px; }
 #grid img:not([src]) { visibility: hidden; }
 #grid .nothumb::after { content: "?"; color: var(--text-3); }
 #grid .bd { right: 5px; bottom: 5px; box-shadow: 0 0 0 2px #0007; }
-#viewbar { background: var(--panel); border-top: 1px solid var(--line); padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 8px; }
-#vnote { margin: 0; color: var(--text-3); font-size: 12px; text-align: center; }
+#viewbar, #editbar { background: var(--panel); border-top: 1px solid var(--line); padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 8px; }
+#vnote, #enote { margin: 0; color: var(--text-3); font-size: 12px; text-align: center; }
 #empty { padding: 15dvh 24px 24px; max-width: 36ch; margin: 0 auto; text-align: center; display: grid; gap: 10px; justify-items: stretch; }
 #empty h1 { font-size: 24px; line-height: 1.2; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
 #empty p { color: var(--text-2); margin: 0 0 12px; text-wrap: pretty; }

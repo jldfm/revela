@@ -16,7 +16,6 @@
   <span id="name" class="name"></span>
   <button data-folder class="ghost gal">Trocar pasta</button>
   <button data-pick class="ghost gal">Escolher fotos</button>
-  <button id="save" class="primary">Salvar</button>
 </header>
 
 <!-- 1. Galeria: só miniaturas, nada é editado aqui -->
@@ -32,7 +31,7 @@
   <div id="grid"></div>
 </section>
 
-<!-- 2. Foto aberta (só ver) e 3. edição (depois de tocar em Editar) -->
+<!-- 2. Foto aberta (só ver) e 3. resultado da edição automática (depois de tocar em Editar) -->
 <main id="stage">
   <img id="view" alt="">
   <canvas id="canvas"></canvas>
@@ -44,14 +43,10 @@
   <p id="vnote"></p>
   <button id="editBtn" class="primary big">Editar esta foto</button>
 </div>
-<section id="panel" aria-label="Ajustes"></section>
-<nav id="tabs" role="tablist">
-  <button data-tab="propostas" role="tab">Propostas</button>
-  <button data-tab="luz" role="tab">Luz</button>
-  <button data-tab="cor" role="tab">Cor</button>
-  <button data-tab="detalhe" role="tab">Detalhe</button>
-  <button data-tab="cortar" role="tab">Cortar</button>
-</nav>
+<div id="editbar">
+  <p id="enote"></p>
+  <button id="save" class="primary big">Salvar foto editada</button>
+</div>
 <div id="toast" role="status" hidden></div>
 <input id="file" type="file" accept="image/*" multiple hidden>
 <input id="dir" type="file" webkitdirectory multiple hidden>
