@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#252525">
+<title>Revela</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-mode="gallery">
+<header>
+  <button id="back" class="ghost" hidden aria-label="Voltar">‹ Voltar</button>
+  <b class="brand">Revela</b>
+  <span id="name" class="name"></span>
+  <button data-folder class="ghost gal">Trocar pasta</button>
+  <button data-pick class="ghost gal">Escolher fotos</button>
+  <button id="save" class="primary">Salvar</button>
+</header>
+
+<!-- 1. Galeria: só miniaturas, nada é editado aqui -->
+<section id="gallery" aria-label="Fotos do celular">
+  <div id="empty">
+    <h1>Editar fotos do celular</h1>
+    <p id="how">Dê acesso à pasta das suas fotos (normalmente DCIM › Camera) para ver todas aqui. Nada é enviado para fora do aparelho e as originais não são alteradas.</p>
+    <button data-folder class="primary big">Dar acesso às fotos</button>
+    <button id="reopen" class="big" hidden></button>
+    <button data-pick class="ghost">Escolher só algumas fotos</button>
+  </div>
+  <p id="gstatus" role="status"></p>
+  <div id="grid"></div>
+</section>
+
+<!-- 2. Foto aberta (só ver) e 3. edição (depois de tocar em Editar) -->
+<main id="stage">
+  <img id="view" alt="">
+  <canvas id="canvas"></canvas>
+  <span id="tag" hidden>Original, sem edição</span>
+  <button id="before" aria-pressed="false">Segure para ver a original</button>
+  <div id="busy" hidden><i></i></div>
+</main>
+<div id="viewbar">
+  <p id="vnote"></p>
+  <button id="editBtn" class="primary big">Editar esta foto</button>
+</div>
+<section id="panel" aria-label="Ajustes"></section>
+<nav id="tabs" role="tablist">
+  <button data-tab="propostas" role="tab">Propostas</button>
+  <button data-tab="luz" role="tab">Luz</button>
+  <button data-tab="cor" role="tab">Cor</button>
+  <button data-tab="detalhe" role="tab">Detalhe</button>
+  <button data-tab="cortar" role="tab">Cortar</button>
+</nav>
+<div id="toast" role="status" hidden></div>
+<input id="file" type="file" accept="image/*" multiple hidden>
+<input id="dir" type="file" webkitdirectory multiple hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>

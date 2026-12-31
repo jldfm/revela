@@ -1,0 +1,13 @@
+{
+  "name": "Revela",
+  "short_name": "Revela",
+  "description": "Editar fotos do celular com o seu estilo, sem enviar nada para fora do aparelho.",
+  "lang": "pt-BR",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#2e2e2e",
+  "theme_color": "#252525",
+  "icons": [{ "src": "icon.png", "sizes": "256x256", "type": "image/png", "purpose": "any" }]
+}
