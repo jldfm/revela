@@ -48,8 +48,18 @@ function setMode(m) {
   $("#back").hidden = m === "gallery";
   if (m !== "edit") { before = false; }
 }
+// Inside the Android app (APK) the gallery comes from the phone itself: one permission, every photo.
+const NATIVE = window.RevelaNative || null;
+let lastFile = null;   // only the open photo is kept in memory
 async function fileOf(p) {
   if (p.file) return p.file;
+  if (p.id != null) {
+    if (lastFile?.key === p.key) return lastFile.file;
+    const r = await fetch(`/_media/full/${p.id}`); if (!r.ok) throw new Error("sem acesso");
+    const b = await r.blob(), file = new File([b], p.name, { type: b.type || "image/jpeg" });
+    lastFile = { key: p.key, file };
+    return file;
+  }
   if (!p.handle) {   // known from last time: find it again inside the folder
     const parts = p.path.split("/"); let d = dirs.find((x) => x.name === parts[0]);
     for (const seg of parts.slice(1, -1)) d = await d.getDirectoryHandle(seg);
@@ -157,7 +167,24 @@ function more() {
 }
 // thumbnails: only for what is on screen, two at a time, and kept on the phone so the next visit is instant
 const tq = []; let trun = 0;
-function queueThumb(i, el) { tq.push([i, el]); pump(); }
+function queueThumb(i, el) {
+  if (photos[i]?.id != null) { el.querySelector("img").src = `/_media/thumb/${photos[i].id}`; return; }   // made by the phone
+  tq.push([i, el]); pump();
+}
+// Android app: the list of every photo in the gallery (only the index is read; new photos appear on returning to the app)
+async function nativeLoad() {
+  const ok = NATIVE.hasPermission();
+  document.body.classList.toggle("has-photos", ok);
+  if (!ok) { photos = []; $("#grid").innerHTML = ""; setStatus(); return; }
+  let list = []; try { list = await (await fetch("/_media/list")).json(); } catch { toast("Não consegui ler a galeria.", true); return; }
+  const st = stored(), old = new Map(photos.map((p) => [p.key, p])), open = photos[cur];
+  const same = list.length === photos.length && list.every((x) => old.has("m" + x.id));
+  if (same) return;
+  photos = list.map((x) => old.get("m" + x.id) || { key: "m" + x.id, id: x.id, name: x.name, time: x.time, album: x.album, edits: null, origin: (st["m" + x.id] || {}).origin || null }).sort((a, b) => b.time - a.time);
+  if (open) cur = photos.indexOf(open);
+  if (mode === "gallery") renderGallery(); else refresh.dirty = true;
+  setStatus(NATIVE.access() === "some" ? "só as fotos que você liberou" : "");
+}
 async function pump() {
   while (trun < 2 && tq.length) {
     const [i, el] = tq.shift(), p = photos[i]; if (!p || !el.isConnected) continue;
@@ -187,7 +214,8 @@ async function openPhoto(i, push = true) {
   $("#vnote").textContent = p.origin ? "Você já editou esta foto antes. Aqui você vê a original." : "Original. Nada é processado até você tocar em Editar.";
   // the thumbnail kept on the phone shows at once; the full photo replaces it when it is ready
   const im = $("#view"); im.onerror = null; im.removeAttribute("src"); $("#busy").hidden = false; $("#editBtn").disabled = true;
-  const th = await idb("thumbs", "readonly", (s) => s.get(p.key));
+  const th = p.id != null ? null : await idb("thumbs", "readonly", (s) => s.get(p.key));
+  if (p.id != null) im.src = `/_media/thumb/${p.id}`;
   if (cur !== i || mode !== "view") return;
   if (th) { if (viewUrl) URL.revokeObjectURL(viewUrl); viewUrl = URL.createObjectURL(th); im.src = viewUrl; }
   const fail = () => { $("#busy").hidden = true; $("#editBtn").disabled = false; };
@@ -335,7 +363,12 @@ async function saveCurrent() {
     if (ex) { const b = new Uint8Array(await blob.arrayBuffer()); blob = new Blob([b.slice(0, 2), ex, b.slice(2)], { type: "image/jpeg" }); }
     const name = p.name.replace(/\.[^.]+$/, "") + "_revela.jpg";
     const file = new File([blob], name, { type: "image/jpeg" });
-    if (navigator.canShare?.({ files: [file] }) && matchMedia("(pointer: coarse)").matches) {
+    if (NATIVE) {   // straight into the gallery, album Revela
+      const buf = new Uint8Array(await blob.arrayBuffer()); let ok = NATIVE.saveBegin(name);
+      for (let i = 0; ok && i < buf.length; i += 393216) { let s = ""; const part = buf.subarray(i, i + 393216); for (let j = 0; j < part.length; j += 32768) s += String.fromCharCode.apply(null, part.subarray(j, j + 32768)); ok = NATIVE.saveChunk(btoa(s)); }
+      if (!(ok && NATIVE.saveEnd())) throw new Error("o celular recusou a gravação");
+      toast(`Salva na galeria, álbum Revela: ${name}`);
+    } else if (navigator.canShare?.({ files: [file] }) && matchMedia("(pointer: coarse)").matches) {
       try { await navigator.share({ files: [file], title: name }); }
       catch (e) { if (e.name !== "AbortError") download(blob, name); }
     } else download(blob, name);
@@ -350,7 +383,7 @@ function download(blob, name) {
 
 // ------------------------------------------------------------------ start
 async function start() {
-  const canFolder = "showDirectoryPicker" in window;
+  const canFolder = !NATIVE && "showDirectoryPicker" in window;
   // older browsers: a folder input gives the same list of files (asked again on every visit)
   const dirIn = $("#dir"), oldFolder = !canFolder && "webkitdirectory" in dirIn;
   dirIn.onchange = () => { photos = []; addFiles(dirIn.files); dirIn.value = ""; };
@@ -371,8 +404,18 @@ async function start() {
   addEventListener("resize", draw);
   addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
-  if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (!NATIVE && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
   window.revela = { addFiles, useDir, refresh, photos: () => photos, eng: () => eng, mode: () => mode };   // for tests
+  if (NATIVE) {   // Android app: no folders to choose, the whole gallery after one permission
+    $("#ver").textContent = "app " + NATIVE.version();
+    document.querySelectorAll(".gal, #empty [data-pick]").forEach((b) => { b.hidden = true; });
+    $("#how").textContent = "Permita o acesso às fotos para ver toda a galeria aqui. Escolha “Permitir tudo”. Nada sai do aparelho (o app nem tem acesso à internet) e as originais não são alteradas.";
+    const b = $("#empty [data-folder]"); b.hidden = false; b.textContent = "Permitir acesso às fotos"; b.onclick = () => NATIVE.requestPermission();
+    window.revelaPermission = nativeLoad;
+    window.revelaResume = () => { if (NATIVE.hasPermission() || photos.length) nativeLoad(); };
+    await nativeLoad();
+    return;
+  }
   // what was here last time shows at once; then only new photos are looked for
   {
     dirs = (await idb("kv", "readonly", (s) => s.get("dirs"))) || [];

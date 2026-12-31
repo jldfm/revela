@@ -1,0 +1,54 @@
+name: APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Copiar o app web para dentro do APK
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp index.html app.css app.js engine.js style.js style-data.js icon.png manifest.webmanifest android/app/src/main/assets/
+      # The signing key is never in the repository. With the secret KEYSTORE_B64 every APK has the same
+      # signature and installs over the previous one; without it a throwaway key is made for this build.
+      - name: Chave de assinatura
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/revela.keystore
+          else
+            keytool -genkeypair -keystore android/app/revela.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Revela"
+            echo "::warning::Sem o segredo KEYSTORE_B64: este APK tem assinatura descartavel e nao instala por cima de outro."
+          fi
+      - name: Gerar o APK
+        run: gradle -p android assembleDebug --no-daemon
+      - name: Nomear
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk revela.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revela-apk
+          path: revela.apk
+      - name: Publicar em Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Revela 1.${{ github.run_number }}
+          body: Baixe o arquivo revela.apk no celular e toque para instalar (instala por cima da versão anterior).
+          files: revela.apk
+          make_latest: true

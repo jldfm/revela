@@ -1,1 +1,8 @@
 _t*.jpg
+_native_test.html
+android/app/src/main/assets/
+android/.gradle/
+android/build/
+android/app/build/
+*.keystore
+android/chave-*.txt
