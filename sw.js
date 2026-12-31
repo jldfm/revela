@@ -1,5 +1,5 @@
 // Guarda o app no aparelho para abrir sem internet. As fotos nunca passam por aqui.
-const V = "revela-m3";
+const V = "revela-m5";
 const FILES = ["./", "index.html", "app.css", "app.js", "engine.js", "style.js", "style-data.js", "icon.png", "manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

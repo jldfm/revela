@@ -48,37 +48,70 @@ function setMode(m) {
   $("#back").hidden = m === "gallery";
   if (m !== "edit") { before = false; }
 }
-const fileOf = async (p) => (p.file ||= await p.handle.getFile());
+async function fileOf(p) {
+  if (p.file) return p.file;
+  if (!p.handle) {   // known from last time: find it again inside the folder
+    let d = dir; const parts = p.path.split("/");
+    for (const seg of parts.slice(0, -1)) d = await d.getDirectoryHandle(seg);
+    p.handle = await d.getFileHandle(parts.at(-1));
+  }
+  return (p.file = await p.handle.getFile());
+}
 
 // ------------------------------------------------------------------ gallery
+// The folder is remembered like in a gallery app: the list of photos and their thumbnails are kept on the phone,
+// shown at once on opening, and only new photos are read afterwards.
+let dir = null, granted = false, refreshing = false;
+const setStatus = (extra) => { $("#gstatus").textContent = photos.length ? `${photos.length} foto${photos.length === 1 ? "" : "s"}${dir ? ` em ${dir.name}` : ""}${extra ? ` · ${extra}` : ""}` : extra || ""; };
 async function openFolder() {
-  let dir;
-  try { dir = await window.showDirectoryPicker({ id: "revela-fotos", mode: "read", startIn: "pictures" }); }
+  let d;
+  try { d = await window.showDirectoryPicker({ id: "revela-fotos", mode: "read", startIn: "pictures" }); }
   catch (e) { if (e.name !== "AbortError") toast("Não foi possível abrir a pasta.", true); return; }
-  await idb("kv", "readwrite", (s) => s.put(dir, "dir"));
-  await loadFolder(dir);
+  await useDir(d);
 }
-async function loadFolder(dir) {
-  $("#gstatus").textContent = "Lendo a pasta…";
-  const found = [];
-  async function walk(d, depth) {
+async function useDir(d) {
+  dir = d; granted = true; photos = []; $("#perm").hidden = true;
+  await idb("kv", "readwrite", (s) => s.put(dir, "dir"));
+  await refresh();
+}
+async function ensurePerm() {   // must run inside a tap: the browser only asks then
+  if (!dir || granted) return true;
+  try { granted = (await dir.queryPermission({ mode: "read" })) === "granted" || (await dir.requestPermission({ mode: "read" })) === "granted"; } catch { granted = false; }
+  if (granted) { $("#perm").hidden = true; refresh(); }
+  return granted;
+}
+async function refresh() {
+  if (!dir || refreshing) return;
+  refreshing = true; document.body.classList.add("has-photos");
+  const had = photos.length; setStatus(had ? "procurando fotos novas…" : "Lendo a pasta…");
+  const found = new Map();   // names only: fast, no file is opened
+  async function walk(d, depth, pre) {
     for await (const h of d.values()) {
-      if (found.length >= 6000) return;
-      if (h.kind === "file" && IMG_RE.test(h.name)) found.push(h);
-      else if (h.kind === "directory" && depth < 2 && !h.name.startsWith(".")) await walk(h, depth + 1);
+      if (found.size >= 30000) return;
+      if (h.kind === "file" && IMG_RE.test(h.name)) { found.set(pre + h.name, h); if (!had && found.size % 500 === 0) $("#gstatus").textContent = `Lendo a pasta… ${found.size} fotos`; }
+      else if (h.kind === "directory" && depth < 2 && !h.name.startsWith(".")) await walk(h, depth + 1, pre + h.name + "/");
     }
   }
-  try { await walk(dir, 0); } catch { toast("Não consegui ler essa pasta.", true); }
-  const st = stored(), list = [];
-  for (let i = 0; i < found.length; i++) {   // only name, size and date are read here: no photo is decoded
-    try {
-      const f = await found[i].getFile(), key = `${f.name}|${f.size}|${f.lastModified}`, s = st[key] || {};
-      list.push({ key, name: f.name, time: f.lastModified, handle: found[i], edits: null, origin: s.origin || null });
+  try { await walk(dir, 0, ""); } catch { refreshing = false; setStatus(); toast("Não consegui ler a pasta.", true); return; }
+  const st = stored(), byPath = new Map(photos.filter((p) => p.path).map((p) => [p.path, p])), keep = [], open = photos[cur];
+  let added = 0;
+  for (const [path, h] of found) {
+    const old = byPath.get(path);
+    if (old) { old.handle = h; keep.push(old); continue; }
+    try {   // only a photo that was not known yet is looked at; the date comes from the name (IMG_20250502_135829)
+      const m = h.name.match(/(20\d{2})(\d{2})(\d{2})[_-]?(\d{2})(\d{2})(\d{2})/);   // when it has one, so the file is not opened
+      const time = m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : (await h.getFile()).lastModified;
+      keep.push({ key: path, name: h.name, time, path, handle: h, edits: null, origin: (st[path] || {}).origin || null });
+      added++;
     } catch { /* a file that went away */ }
-    if (i % 200 === 199) $("#gstatus").textContent = `Lendo a pasta… ${i + 1} de ${found.length}`;
   }
-  photos = list.sort((a, b) => b.time - a.time);
-  renderGallery(dir.name);
+  const removed = had - (keep.length - added);
+  photos = keep.sort((a, b) => b.time - a.time);
+  if (open) cur = photos.indexOf(open);
+  idb("kv", "readwrite", (s) => s.put(photos.map(({ key, name, time, path }) => ({ key, name, time, path })), "list"));
+  if (added || removed || !had) { if (mode === "gallery") renderGallery(); else refresh.dirty = true; }
+  setStatus(had ? (added ? `${added} nova${added === 1 ? "" : "s"}` : "atualizada") : "");
+  refreshing = false;
 }
 function addFiles(files) {
   const st = stored();
@@ -95,12 +128,20 @@ const badge = (p) => (p.origin ? `<i class="bd">${ICON.check}</i>` : "");
 let thumbIO = null;
 function renderGallery(folder) {
   document.body.classList.toggle("has-photos", photos.length > 0);
-  $("#gstatus").textContent = photos.length ? `${photos.length} foto${photos.length === 1 ? "" : "s"}${folder ? ` em ${folder}` : ""}, das mais novas para as mais antigas` : "";
+  setStatus();
   const g = $("#grid");
-  g.innerHTML = photos.map((p, i) => `<button data-i="${i}" aria-label="${esc(p.name)}"><img alt="" decoding="async">${badge(p)}</button>`).join("");
+  g.innerHTML = ""; shown = 0;
   thumbIO?.disconnect();
   thumbIO = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { thumbIO.unobserve(e.target); queueThumb(+e.target.dataset.i, e.target); } }, { root: $("#gallery"), rootMargin: "300px" });
-  g.querySelectorAll("button").forEach((b) => thumbIO.observe(b));
+  more();
+}
+// the grid grows as you scroll (a gallery with thousands of photos must not build everything at once)
+let shown = 0;
+function more() {
+  const g = $("#grid"), to = Math.min(photos.length, shown + 400); if (to <= shown) return;
+  g.insertAdjacentHTML("beforeend", photos.slice(shown, to).map((p, k) => `<button data-i="${shown + k}" aria-label="${esc(p.name)}"><img alt="" decoding="async">${badge(p)}</button>`).join(""));
+  for (let i = shown; i < to; i++) thumbIO.observe(g.children[i]);
+  shown = to;
 }
 // thumbnails: only for what is on screen, two at a time, and kept on the phone so the next visit is instant
 const tq = []; let trun = 0;
@@ -119,7 +160,7 @@ async function pump() {
           idb("thumbs", "readwrite", (s) => s.put(blob, p.key));
         }
         const im = el.querySelector("img"); im.src = URL.createObjectURL(blob); im.onload = () => URL.revokeObjectURL(im.src);
-      } catch { el.classList.add("nothumb"); el.title = "Formato que este navegador não lê"; }
+      } catch { if (granted || p.file) { el.classList.add("nothumb"); el.title = "Formato que este navegador não lê"; } }
       trun--; pump();
     })();
   }
@@ -130,6 +171,7 @@ async function openPhoto(i) {
   const p = photos[i]; if (!p) return;
   cur = i; setMode("view");
   $("#name").textContent = p.name;
+  if (!p.file && !(await ensurePerm())) { toast("Sem permissão para ler a pasta das fotos.", true); return showGallery(); }
   let f; try { f = await fileOf(p); } catch { toast("Não consegui abrir essa foto.", true); return showGallery(); }
   if (viewUrl) URL.revokeObjectURL(viewUrl);
   viewUrl = URL.createObjectURL(f);
@@ -143,6 +185,7 @@ function showGallery() {
   if (cur >= 0) { const b = $(`#grid button[data-i="${cur}"]`); if (b && !b.querySelector(".bd")) b.insertAdjacentHTML("beforeend", badge(photos[cur])); }
   if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; $("#view").removeAttribute("src"); }
   eng?.release(); cur = -1; setMode("gallery");
+  if (refresh.dirty) { refresh.dirty = false; renderGallery(); }
 }
 
 // ------------------------------------------------------------------ edit: starts only when the button is tapped
@@ -273,22 +316,24 @@ async function start() {
   $("#back").onclick = () => (mode === "edit" ? (flush(), openPhoto(cur)) : showGallery());
   $("#editBtn").onclick = startEdit;
   $("#save").onclick = saveCurrent;
+  $("#gallery").addEventListener("scroll", (e) => { const el = e.currentTarget; if (el.scrollTop + el.clientHeight > el.scrollHeight - 1200) more(); }, { passive: true });
   bindStage(); setMode("gallery");
   addEventListener("resize", draw);
   addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
   if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
-  window.revela = { addFiles, photos: () => photos, eng: () => eng, mode: () => mode };   // for tests
-  // the folder you gave access to last time: one tap brings it back (the browser asks again for permission)
-  if (canFolder) {
-    const dir = await idb("kv", "readonly", (s) => s.get("dir"));
+  window.revela = { addFiles, useDir, refresh, photos: () => photos, eng: () => eng, mode: () => mode };   // for tests
+  // what was here last time shows at once; then only new photos are looked for
+  {
+    dir = (await idb("kv", "readonly", (s) => s.get("dir"))) || null;
+    const list = dir && (await idb("kv", "readonly", (s) => s.get("list")));
+    if (list?.length) { const st = stored(); photos = list.map((x) => ({ ...x, edits: null, origin: (st[x.key] || {}).origin || null })); renderGallery(); }
     if (dir) {
-      const b = $("#reopen"); b.hidden = false; b.textContent = `Abrir de novo: ${dir.name}`;
-      b.onclick = async () => {
-        try { if ((await dir.requestPermission({ mode: "read" })) !== "granted") return; } catch { return; }
-        loadFolder(dir);
-      };
+      try { granted = (await dir.queryPermission({ mode: "read" })) === "granted"; } catch { granted = false; }
+      if (granted) refresh();
+      else { const b = $("#perm"); b.hidden = false; b.onclick = ensurePerm; setStatus("toque em Atualizar para ver as novas"); }
     }
   }
 }
+
 start();
